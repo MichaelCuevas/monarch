@@ -5,8 +5,11 @@
 # LICENSE file in the root directory of this source tree.
 
 # pyre-strict
+import warnings
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, TYPE_CHECKING
+
+from monarch.tools.config.workspace import Workspace
 
 # Defer the import of Role to avoid requiring torchx at import time
 if TYPE_CHECKING:
@@ -26,14 +29,6 @@ class UnnamedAppDef:
     metadata: Dict[str, str] = field(default_factory=dict)
 
 
-# TODO: provide a proper Workspace class to support
-#  - multiple workspaces
-#  - empty workspaces
-#  - no workspace
-#  - experimental directories
-Workspace = str | None
-
-
 @dataclass
 class Config:
     """
@@ -42,6 +37,20 @@ class Config:
 
     scheduler: str = NOT_SET
     scheduler_args: dict[str, Any] = field(default_factory=dict)
-    workspace: Workspace = None
+    workspace: Workspace = field(default_factory=Workspace.null)
     dryrun: bool = False
     appdef: UnnamedAppDef = field(default_factory=UnnamedAppDef)
+
+    def __post_init__(self) -> None:
+        if self.workspace is None:
+            # workspace used to be Optional[str]
+            # while we type it as class Workspace now, handle workspace=None for BC
+            deprecation_msg = "Setting `workspace=None` is deprecated."
+            " Use `workspace=monarch.tools.config.workspace.Workspace(env=None)` instead."
+
+            warnings.warn(deprecation_msg, FutureWarning, stacklevel=2)
+            self.workspace = Workspace.null()
+
+        if self.workspace.dirs:
+            for role in self.appdef.roles:
+                role.env.setdefault("PYTHONPATH", self.workspace.get_PYTHONPATH())
